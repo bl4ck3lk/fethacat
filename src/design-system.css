@@ -1,0 +1,143 @@
+@layer tokens, base, components, utilities;
+
+@layer tokens {
+  :root {
+    color-scheme: light;
+
+    --color-paper: #f3e7cf;
+    --color-paper-light: #fff8e9;
+    --color-ink: #172a2d;
+    --color-ink-muted: #5c6762;
+    --color-teal: #315e60;
+    --color-teal-dark: #24484a;
+    --color-vermilion: #ad3f32;
+    --color-vermilion-dark: #8f2f27;
+    --color-mustard: #d4a82a;
+    --color-coral: #e58b75;
+    --color-error: #8f2f27;
+    --color-error-soft: #f6d9cd;
+
+    /* Compatibility aliases while screens move onto semantic tokens. */
+    --cream: var(--color-paper);
+    --paper: var(--color-paper-light);
+    --ink: var(--color-ink);
+    --muted: var(--color-ink-muted);
+    --line: var(--color-ink);
+    --tabby: var(--color-vermilion);
+    --tabby-dark: var(--color-vermilion-dark);
+    --fed: var(--color-paper-light);
+    --fed-bg: var(--color-teal);
+    --hungry-bg: var(--color-mustard);
+    --error: var(--color-error);
+
+    --font-display: "Shippori Mincho B1", "Hiragino Mincho ProN", "Yu Mincho", Georgia, serif;
+    --font-ui: "Zen Kaku Gothic New", "Hiragino Kaku Gothic ProN", "Yu Gothic", system-ui,
+      sans-serif;
+
+    --space-1: 0.25rem;
+    --space-2: 0.5rem;
+    --space-3: 0.75rem;
+    --space-4: 1rem;
+    --space-5: 1.25rem;
+    --space-6: 1.5rem;
+    --space-8: 2rem;
+    --space-10: 2.5rem;
+    --space-12: 3rem;
+
+    --radius-small: 2px;
+    --radius-medium: 6px;
+    --border-strong: 2px solid var(--color-ink);
+    --shadow-small: 3px 3px 0 var(--color-ink);
+    --shadow-medium: 5px 5px 0 var(--color-ink);
+    --shadow-large: 7px 7px 0 var(--color-ink);
+    --focus-ring: 4px solid var(--color-mustard);
+    --press-duration: 120ms;
+  }
+}
+
+@layer base {
+  :root {
+    font-family: var(--font-ui);
+    color: var(--color-ink);
+    background: var(--color-paper);
+    font-synthesis: none;
+    text-rendering: optimizeLegibility;
+  }
+
+  body {
+    background-color: var(--color-paper);
+    background-image:
+      repeating-radial-gradient(circle at 0 0, rgb(23 42 45 / 4%) 0 1px, transparent 1px 4px),
+      repeating-linear-gradient(91deg, transparent 0 7px, rgb(255 255 255 / 8%) 7px 8px);
+  }
+
+  body::before {
+    position: fixed;
+    z-index: -1;
+    inset: 0;
+    content: "";
+    pointer-events: none;
+    opacity: 0.1;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160' viewBox='0 0 160 160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.84' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='.2'/%3E%3C/svg%3E");
+    mix-blend-mode: multiply;
+  }
+
+  h1,
+  h2,
+  h3,
+  .brand,
+  .status-main,
+  .invite {
+    font-family: var(--font-display);
+  }
+
+  button,
+  input {
+    font-family: inherit;
+  }
+
+  :where(button, input, a):focus-visible {
+    outline: var(--focus-ring);
+    outline-offset: 3px;
+  }
+
+  ::selection {
+    background: var(--color-mustard);
+    color: var(--color-ink);
+  }
+}
+
+@layer components {
+  .print-frame {
+    border: var(--border-strong);
+    border-radius: var(--radius-small);
+    box-shadow: var(--shadow-medium);
+  }
+
+  .stamp-label {
+    display: inline-flex;
+    align-items: center;
+    min-height: 2rem;
+    padding: var(--space-2) var(--space-3);
+    border: var(--border-strong);
+    border-radius: var(--radius-small);
+    background: var(--color-mustard);
+    color: var(--color-ink);
+    font-size: 0.72rem;
+    font-weight: 900;
+    letter-spacing: 0.13em;
+    line-height: 1;
+    text-transform: uppercase;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
