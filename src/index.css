@@ -290,6 +290,21 @@ input::placeholder {
   overflow-wrap: anywhere;
 }
 
+.tag-mark {
+  display: inline-block;
+  margin-left: var(--space-2);
+  padding: 0.08rem var(--space-2);
+  border: 1px solid currentColor;
+  border-radius: 2px;
+  background: var(--color-paper);
+  color: var(--color-vermilion-dark);
+  font-size: 0.72rem;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
 .log-note {
   color: var(--color-ink-muted);
   font-size: 0.82rem;
@@ -401,7 +416,7 @@ input::placeholder {
 .cat-sub {
   font-weight: 400;
   font-size: 0.9rem;
-  color: var(--ink);
+  color: var(--color-ink);
 }
 
 .chips {
