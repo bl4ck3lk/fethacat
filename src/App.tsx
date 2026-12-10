@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
+import { Brand } from './components/Brand'
+import { StatusPoster } from './components/StatusPoster'
 import { supabase } from './supabase'
 
 type Household = { id: string; invite_code: string }
@@ -153,8 +155,8 @@ function Welcome({ onDone }: { onDone: () => Promise<void> }) {
 
   return (
     <>
-      <header className="hero">
-        <p className="brand">Fethacat</p>
+      <Brand />
+      <header className="hero welcome-hero">
         <h1>Has anyone fed the cat yet?</h1>
         <p className="lede">
           One tap logs the meal. Everyone at home sees it at once, so the cat gets one dinner and
@@ -162,13 +164,16 @@ function Welcome({ onDone }: { onDone: () => Promise<void> }) {
         </p>
       </header>
 
-      <section className="status fed sample" aria-label="Example">
-        <p className="status-label">Example</p>
-        <p className="status-main">Fed by Jay at 7:15</p>
-        <p className="status-sub">“Half a can, she left the rest”</p>
-      </section>
+      <StatusPoster
+        state="fed"
+        eyebrow="Example"
+        title="Miso has eaten"
+        detail="Fed by Jay at 7:15 · Half a can"
+        badge="7:15"
+        compact
+      />
 
-      <form className="card" onSubmit={submit}>
+      <form className="card onboarding-card" onSubmit={submit}>
         {mode === 'move' ? (
           <>
             <h2>Move from another phone</h2>
@@ -547,7 +552,13 @@ function Home({
       const last = lastFor(c.id)
       return last !== undefined && isToday(last.fed_at)
     })
-  const everyone = cats.length === 1 ? cats[0].name : 'the cats'
+  const fedCount = cats.filter((c) => {
+    const last = lastFor(c.id)
+    return last !== undefined && isToday(last.fed_at)
+  }).length
+  const waitingCount = cats.length - fedCount
+  const householdLabel =
+    cats.length === 0 ? 'Cats' : cats.length === 1 ? cats[0].name : `${cats.length} cats`
   const feedLabel =
     selected.length === 0
       ? 'Choose a cat'
@@ -573,30 +584,69 @@ function Home({
 
   return (
     <>
-      <header className="top">
-        <p className="brand">Fethacat</p>
-        <p className="muted small">{Object.values(names).join(' · ')}</p>
-      </header>
+      <Brand petName={householdLabel} memberNames={Object.values(names)} />
 
-      <section className={allFedToday ? 'status fed' : 'status hungry'} aria-live="polite">
-        <p className="status-label">Has anyone fed {everyone} yet?</p>
-        {!loaded ? (
-          <p className="status-main">Checking…</p>
-        ) : cats.length > 1 ? (
+      {!loaded ? (
+        <StatusPoster
+          state="checking"
+          eyebrow="Today's status"
+          title="Checking the log…"
+          detail="Looking for the latest feeding"
+          live
+        />
+      ) : cats.length > 1 ? (
+        <StatusPoster
+          state={allFedToday ? 'fed' : 'hungry'}
+          eyebrow="Today's status"
+          title={allFedToday ? 'Everyone has eaten' : `${waitingCount} still waiting`}
+          detail={`${fedCount} of ${cats.length} cats fed today`}
+          badge={`${fedCount}/${cats.length}`}
+          live
+        />
+      ) : only && isToday(only.fed_at) ? (
+        <StatusPoster
+          state="fed"
+          eyebrow="Fed today"
+          title={`${cats[0].name} has eaten`}
+          detail={`Fed by ${who(only.fed_by)} · ${ago(only.fed_at, now)}${viaTag(only)}${only.note ? ` · ${only.note}` : ''}`}
+          badge={timeOf(only.fed_at)}
+          live
+        />
+      ) : (
+        <StatusPoster
+          state="hungry"
+          eyebrow="Today's status"
+          title={`${cats[0]?.name ?? 'Your cat'} hasn't eaten yet`}
+          detail={
+            only
+              ? `Last fed by ${who(only.fed_by)} · ${ago(only.fed_at, now)}${viaTag(only)}`
+              : 'No feedings logged so far'
+          }
+          badge="Now"
+          live
+        />
+      )}
+
+      {loaded && cats.length > 1 && (
+        <section className="card cat-status-card" aria-label="Today's status for each cat">
+          <div className="section-heading">
+            <span className="stamp-label">Cats today</span>
+            <h2>Who has eaten?</h2>
+          </div>
           <ul className="cat-status">
-            {cats.map((c) => {
-              const last = lastFor(c.id)
+            {cats.map((cat) => {
+              const last = lastFor(cat.id)
               const fed = last !== undefined && isToday(last.fed_at)
               return (
-                <li key={c.id} className={fed ? 'is-fed' : 'is-hungry'}>
-                  <span className="cat-name">{c.name}</span>
+                <li key={cat.id} className={fed ? 'is-fed' : 'is-hungry'}>
+                  <span className="cat-name">{cat.name}</span>
                   <span className="cat-state">
                     {fed && last
                       ? `Fed by ${who(last.fed_by)} at ${timeOf(last.fed_at)}`
                       : 'Not yet today'}
                     <span className="cat-sub">
                       {last
-                        ? `${fed ? '' : `Last fed by ${who(last.fed_by)}, `}${ago(last.fed_at, now)}${viaTag(last)}`
+                        ? `${fed ? '' : `Last fed by ${who(last.fed_by)} · `}${ago(last.fed_at, now)}${viaTag(last)}`
                         : 'No feedings logged so far'}
                     </span>
                   </span>
@@ -604,28 +654,8 @@ function Home({
               )
             })}
           </ul>
-        ) : only && isToday(only.fed_at) ? (
-          <>
-            <p className="status-main">
-              Fed by {who(only.fed_by)} at {timeOf(only.fed_at)}
-            </p>
-            <p className="status-sub">
-              {ago(only.fed_at, now)}
-              {viaTag(only)}
-              {only.note ? ` · “${only.note}”` : ''}
-            </p>
-          </>
-        ) : (
-          <>
-            <p className="status-main">Not yet today</p>
-            <p className="status-sub">
-              {only
-                ? `Last fed by ${who(only.fed_by)}, ${ago(only.fed_at, now)}${viaTag(only)}`
-                : 'No feedings logged so far'}
-            </p>
-          </>
-        )}
-      </section>
+        </section>
+      )}
 
       {actionError && (
         <p className="error" role="alert">
@@ -639,7 +669,7 @@ function Home({
       )}
 
       <form
-        className="card"
+        className="feeding-form"
         onSubmit={(e) => {
           e.preventDefault()
           void logFeeding(
@@ -672,7 +702,7 @@ function Home({
           <input
             value={note}
             onChange={(e) => setNote(e.target.value)}
-            placeholder="Half a can, dry food, meds given…"
+            placeholder="Half a can, dry food, meds…"
             maxLength={NOTE_MAX}
           />
         </label>
@@ -681,8 +711,11 @@ function Home({
         </button>
       </form>
 
-      <section className="card">
-        <h2>Today</h2>
+      <section className="card log-card">
+        <div className="section-heading">
+          <span className="stamp-label">Today</span>
+          <h2>Feeding log</h2>
+        </div>
         {meals.length === 0 ? (
           <p className="muted">Nothing logged today.</p>
         ) : (
@@ -711,8 +744,11 @@ function Home({
         )}
       </section>
 
-      <section className="card">
-        <h2>Cats</h2>
+      <section className="card cats-card">
+        <div className="section-heading">
+          <span className="stamp-label">Household</span>
+          <h2>Cats</h2>
+        </div>
         <ul className="log">
           {cats.map((c) => (
             <li key={c.id}>
@@ -727,7 +763,7 @@ function Home({
             </li>
           ))}
         </ul>
-        <form className="row" onSubmit={addCat}>
+        <form className="row add-cat-form" onSubmit={addCat}>
           <input
             value={newCat}
             onChange={(e) => setNewCat(e.target.value)}
@@ -740,8 +776,11 @@ function Home({
         </form>
       </section>
 
-      <section className="card">
-        <h2>Share with your household</h2>
+      <section className="card share-card">
+        <div className="section-heading">
+          <span className="stamp-label">Invite</span>
+          <h2>Share access</h2>
+        </div>
         <p className="muted small">Others join with this code. Share it only with people at home.</p>
         <p className="invite">{inviteCode}</p>
         <div className="row">
@@ -773,7 +812,10 @@ function Home({
 
       {isStarter && others.length > 0 && (
         <section className="card">
-          <h2>People</h2>
+          <div className="section-heading">
+            <span className="stamp-label">Household</span>
+            <h2>People</h2>
+          </div>
           <ul className="log">
             {others.map(([id, name]) => (
               <li key={id}>
@@ -793,8 +835,11 @@ function Home({
         </section>
       )}
 
-      <section className="card">
-        <h2>Move to a new phone</h2>
+      <section className="card move-card">
+        <div className="section-heading">
+          <span className="stamp-label">New phone</span>
+          <h2>Move access</h2>
+        </div>
         {moveCode ? (
           <>
             <p className="invite">{moveCode}</p>
