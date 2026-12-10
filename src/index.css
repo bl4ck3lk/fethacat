@@ -326,6 +326,7 @@ input::placeholder {
   padding: var(--space-4);
   border: var(--border-strong);
   background: var(--color-paper-light);
+  color: var(--color-ink);
   box-shadow: var(--shadow-small);
   font-size: clamp(1.55rem, 9vw, 2.2rem);
   font-weight: 800;
