@@ -497,6 +497,10 @@ input::placeholder {
   color: var(--color-paper-light);
 }
 
+.move-card .secondary {
+  flex: 0 0 auto;
+}
+
 @media (min-width: 48rem) {
   .shell {
     padding-block-start: var(--space-8);
