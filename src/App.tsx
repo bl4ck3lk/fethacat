@@ -139,7 +139,7 @@ function Welcome({ onDone }: { onDone: () => Promise<void> }) {
         compact
       />
 
-      <form className="card" onSubmit={submit}>
+      <form className="card onboarding-card" onSubmit={submit}>
         <div className="tabs" role="tablist">
           <button
             type="button"
@@ -390,7 +390,7 @@ function Home({ household, userId }: { household: Household; userId: string }) {
       )}
 
       <form
-        className="card"
+        className="feeding-form"
         onSubmit={(e) => {
           e.preventDefault()
           void logFeeding(note)
@@ -401,7 +401,7 @@ function Home({ household, userId }: { household: Household; userId: string }) {
           <input
             value={note}
             onChange={(e) => setNote(e.target.value)}
-            placeholder="Half a can, dry food, meds given…"
+            placeholder="Half a can, dry food, meds…"
             maxLength={NOTE_MAX}
           />
         </label>
@@ -410,8 +410,11 @@ function Home({ household, userId }: { household: Household; userId: string }) {
         </button>
       </form>
 
-      <section className="card">
-        <h2>Today</h2>
+      <section className="card log-card">
+        <div className="section-heading">
+          <span className="stamp-label">Today</span>
+          <h2>Feeding log</h2>
+        </div>
         {today.length === 0 ? (
           <p className="muted">Nothing logged today.</p>
         ) : (
@@ -434,8 +437,11 @@ function Home({ household, userId }: { household: Household; userId: string }) {
         )}
       </section>
 
-      <section className="card">
-        <h2>Share with your household</h2>
+      <section className="card share-card">
+        <div className="section-heading">
+          <span className="stamp-label">Household</span>
+          <h2>Share access</h2>
+        </div>
         <p className="muted small">Others join with this code. Share it only with people at home.</p>
         <p className="invite">{household.invite_code}</p>
         <div className="row">
