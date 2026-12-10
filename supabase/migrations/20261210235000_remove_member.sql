@@ -57,6 +57,9 @@ begin
   if p_user_id = (select auth.uid()) then
     raise exception 'You cannot remove yourself';
   end if;
+  -- join_household and claim_transfer_code take a share lock on this row, so
+  -- nobody can join or move a membership while a removal runs.
+  perform 1 from public.households where id = p_household_id for update;
   delete from public.members
     where household_id = p_household_id and user_id = p_user_id;
   if not found then
@@ -75,3 +78,82 @@ end;
 $$;
 revoke all on function public.remove_member(uuid, uuid) from public, anon;
 grant execute on function public.remove_member(uuid, uuid) to authenticated;
+
+-- The same function as before, plus the lock: after a wait for a removal, the
+-- code is checked again, so the old code no longer matches.
+create or replace function public.join_household(p_code text, p_display_name text)
+returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_uid uuid := (select auth.uid());
+  v_id uuid;
+begin
+  if v_uid is null then
+    raise exception 'Sign in first';
+  end if;
+  if private.code_attempts_exceeded(v_uid) then
+    raise exception 'Too many wrong codes. Try again in an hour.';
+  end if;
+  select id into v_id from public.households
+    where invite_code = upper(btrim(p_code)) for share;
+  if v_id is null then
+    delete from private.code_attempts where attempted_at < now() - interval '1 day';
+    insert into private.code_attempts (user_id) values (v_uid);
+    return null;
+  end if;
+  insert into public.members (household_id, user_id, display_name)
+    values (v_id, v_uid, btrim(p_display_name))
+    on conflict (household_id, user_id) do update set display_name = excluded.display_name;
+  return v_id;
+end;
+$$;
+
+-- The same function as before, plus the lock, and it moves feedings only in
+-- the households that the old phone still belongs to.
+create or replace function public.claim_transfer_code(p_code text)
+returns boolean
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_uid uuid := (select auth.uid());
+  v_old uuid;
+begin
+  if v_uid is null then
+    raise exception 'Sign in first';
+  end if;
+  if private.code_attempts_exceeded(v_uid) then
+    raise exception 'Too many wrong codes. Try again in an hour.';
+  end if;
+  delete from private.transfer_codes
+    where code = upper(btrim(p_code)) and expires_at > now()
+    returning user_id into v_old;
+  if v_old is null then
+    delete from private.code_attempts where attempted_at < now() - interval '1 day';
+    insert into private.code_attempts (user_id) values (v_uid);
+    return false;
+  end if;
+  if v_old = v_uid then
+    return true;
+  end if;
+  perform 1 from public.households
+    where id in (select household_id from public.members where user_id = v_old)
+    order by id for share;
+  insert into public.members (household_id, user_id, display_name, created_at)
+    select household_id, v_uid, display_name, created_at
+      from public.members where user_id = v_old
+    on conflict (household_id, user_id) do nothing;
+  update public.feedings set fed_by = v_uid
+    where fed_by = v_old
+      and household_id in (select household_id from public.members where user_id = v_old);
+  delete from public.members where user_id = v_old;
+  return true;
+end;
+$$;
+
+-- Realtime: members see the new invite code at once (RLS applies).
+alter publication supabase_realtime add table public.households;

@@ -450,6 +450,17 @@ function Home({
       .on('postgres_changes', { event: '*', schema: 'public', table: 'cats' }, () =>
         void refresh(),
       )
+      // A household changes when the invite code changes.
+      .on(
+        'postgres_changes',
+        {
+          event: 'UPDATE',
+          schema: 'public',
+          table: 'households',
+          filter: `id=eq.${household.id}`,
+        },
+        () => void refresh(),
+      )
       // Refresh when the subscription connects or reconnects, to pick up missed changes.
       .subscribe((status) => {
         if (status === 'SUBSCRIBED') void refresh()
