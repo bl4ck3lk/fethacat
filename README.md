@@ -10,9 +10,12 @@ Built at Supabase Builder Day.
 
 - You tap "I fed Miso". Everyone in the household sees "Fed by Jay at 7:15" at once.
 - A household can have several cats. One tap feeds all of them; untick a cat to leave it out.
+  Only the person who started the household can remove a cat.
 - A feeding can have a short note, for example "half a can".
 - You can undo your own entries.
 - Others join the household with an 8-character invite code or an invite link.
+- The person who started the household can remove a member, for example a sitter after a trip.
+  The invite code then changes, and the feedings of that member stay in the log.
 - NFC: the person who started the household taps "Copy NFC tag link" and writes that link to a
   tag at the feeding spot. A phone that touches the tag opens the app and logs a feeding for
   every cat, marked "via tag". A second tap inside 2 minutes does not log a second feeding.
@@ -42,7 +45,9 @@ The Supabase URL and publishable key in `src/supabase.ts` are public by design.
 
 - A session lives in one browser. If you clear the browser data without a move code, you
   join again with the invite code as a new member.
-- Anyone who has the invite code can join the household and read its log.
+- Anyone who has the invite code can join the household, read its log, and log feedings.
+- If the person who started the household loses their phone without a move code, nobody can
+  remove members or cats, or copy the tag link.
 - The "via tag" mark is not proof of presence. The tag holds a normal link with a secret
   token, so a person who touched the tag once can save the link and use it from anywhere.
 - A user can try 10 wrong invite codes or move codes per hour. There is no CAPTCHA on

@@ -90,7 +90,7 @@ export default function App() {
         </p>
       )}
       {household && userId ? (
-        <Home household={household} userId={userId} />
+        <Home household={household} userId={userId} onRemoved={loadHousehold} />
       ) : (
         <Welcome onDone={loadHousehold} />
       )}
@@ -273,7 +273,15 @@ function Welcome({ onDone }: { onDone: () => Promise<void> }) {
   )
 }
 
-function Home({ household, userId }: { household: Household; userId: string }) {
+function Home({
+  household,
+  userId,
+  onRemoved,
+}: {
+  household: Household
+  userId: string
+  onRemoved: () => Promise<void>
+}) {
   const [feedings, setFeedings] = useState<Feeding[]>([])
   const [cats, setCats] = useState<Cat[]>([])
   const [names, setNames] = useState<Record<string, string>>({})
@@ -285,6 +293,8 @@ function Home({ household, userId }: { household: Household; userId: string }) {
   // The first member started the household. Only that member can make tag links.
   const [starterId, setStarterId] = useState<string | null>(null)
   const [tagToken, setTagToken] = useState<string | null>(null)
+  // The code changes when the starter removes a member.
+  const [inviteCode, setInviteCode] = useState(household.invite_code)
   const [busy, setBusy] = useState(false)
   const [loaded, setLoaded] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -297,7 +307,7 @@ function Home({ household, userId }: { household: Household; userId: string }) {
 
   const refresh = useCallback(async () => {
     const seq = ++refreshSeq.current
-    const [feedingResult, memberResult, catResult] = await Promise.all([
+    const [feedingResult, memberResult, catResult, householdResult] = await Promise.all([
       supabase
         .from('feedings')
         .select('id, cat_id, fed_by, fed_at, note, via_tag')
@@ -316,10 +326,17 @@ function Home({ household, userId }: { household: Household; userId: string }) {
         .eq('household_id', household.id)
         .order('created_at')
         .order('id'),
+      supabase.from('households').select('invite_code').eq('id', household.id).maybeSingle(),
     ])
-    const failure = feedingResult.error ?? memberResult.error ?? catResult.error
+    const failure =
+      feedingResult.error ?? memberResult.error ?? catResult.error ?? householdResult.error
     if (failure) {
       setError(failure.message)
+      return null
+    }
+    // This user is no longer a member, so the household is not readable.
+    if (!householdResult.data) {
+      await onRemoved()
       return null
     }
     const rows: Feeding[] = feedingResult.data ?? []
@@ -333,10 +350,11 @@ function Home({ household, userId }: { household: Household; userId: string }) {
       Object.fromEntries((memberResult.data ?? []).map((m) => [m.user_id, m.display_name])),
     )
     setStarterId(memberResult.data?.[0]?.user_id ?? null)
+    setInviteCode(householdResult.data.invite_code)
     setNow(Date.now())
     setLoaded(true)
     return { rows, catRows }
-  }, [household.id])
+  }, [household.id, onRemoved])
 
   // One row per cat in one request: the rows share the same fed_at.
   const logFeeding = useCallback(
@@ -437,6 +455,17 @@ function Home({ household, userId }: { household: Household; userId: string }) {
       .on('postgres_changes', { event: '*', schema: 'public', table: 'cats' }, () =>
         void refresh(),
       )
+      // A household changes when the invite code changes.
+      .on(
+        'postgres_changes',
+        {
+          event: 'UPDATE',
+          schema: 'public',
+          table: 'households',
+          filter: `id=eq.${household.id}`,
+        },
+        () => void refresh(),
+      )
       // Refresh when the subscription connects or reconnects, to pick up missed changes.
       .subscribe((status) => {
         if (status === 'SUBSCRIBED') void refresh()
@@ -478,6 +507,21 @@ function Home({ household, userId }: { household: Household; userId: string }) {
     await refresh()
   }
 
+  async function removeMember(id: string, name: string) {
+    if (
+      !confirm(
+        `Remove ${name}? ${name} loses access now and the invite code changes. The feedings that ${name} logged stay in the log.`,
+      )
+    )
+      return
+    const { error: rpcError } = await supabase.rpc('remove_member', {
+      p_household_id: household.id,
+      p_user_id: id,
+    })
+    setActionError(rpcError ? `${name} was not removed: ${rpcError.message}` : null)
+    await refresh()
+  }
+
   async function getMoveCode() {
     const { data, error: rpcError } = await supabase.rpc('create_transfer_code')
     setActionError(rpcError ? `No move code: ${rpcError.message}` : null)
@@ -494,6 +538,8 @@ function Home({ household, userId }: { household: Household; userId: string }) {
     }
   }
 
+  const isStarter = starterId === userId
+  const others = Object.entries(names).filter(([id]) => id !== userId)
   const who = (id: string) => (id === userId ? 'you' : (names[id] ?? 'someone'))
   const catName = (id: string) => cats.find((c) => c.id === id)?.name ?? 'a cat'
   const lastFor = (catId: string) => feedings.find((f) => f.cat_id === catId)
@@ -709,7 +755,7 @@ function Home({ household, userId }: { household: Household; userId: string }) {
               <span className="log-body">
                 <strong>{c.name}</strong>
               </span>
-              {cats.length > 1 && (
+              {isStarter && cats.length > 1 && (
                 <button type="button" className="link" onClick={() => void removeCat(c)}>
                   Remove
                 </button>
@@ -736,12 +782,12 @@ function Home({ household, userId }: { household: Household; userId: string }) {
           <h2>Share access</h2>
         </div>
         <p className="muted small">Others join with this code. Share it only with people at home.</p>
-        <p className="invite">{household.invite_code}</p>
+        <p className="invite">{inviteCode}</p>
         <div className="row">
           <button
             type="button"
             className="secondary"
-            onClick={() => void copy('invite link', `${base}?code=${household.invite_code}`)}
+            onClick={() => void copy('invite link', `${base}?code=${inviteCode}`)}
           >
             {copied === 'invite link' ? 'Copied' : 'Copy invite link'}
           </button>
@@ -763,6 +809,31 @@ function Home({ household, userId }: { household: Household; userId: string }) {
           </p>
         )}
       </section>
+
+      {isStarter && others.length > 0 && (
+        <section className="card">
+          <div className="section-heading">
+            <span className="stamp-label">Household</span>
+            <h2>People</h2>
+          </div>
+          <ul className="log">
+            {others.map(([id, name]) => (
+              <li key={id}>
+                <span className="log-body">
+                  <strong>{name}</strong>
+                </span>
+                <button type="button" className="link" onClick={() => void removeMember(id, name)}>
+                  Remove
+                </button>
+              </li>
+            ))}
+          </ul>
+          <p className="muted small">
+            A removed person loses access, and the invite code changes. Their feedings stay in the
+            log.
+          </p>
+        </section>
+      )}
 
       <section className="card move-card">
         <div className="section-heading">
