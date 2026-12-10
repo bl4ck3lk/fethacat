@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
+import { Brand } from './components/Brand'
+import { StatusPoster } from './components/StatusPoster'
 import { supabase } from './supabase'
 
 type Household = { id: string; pet_name: string; invite_code: string }
@@ -119,8 +121,8 @@ function Welcome({ onDone }: { onDone: () => Promise<void> }) {
 
   return (
     <>
-      <header className="hero">
-        <p className="brand">Fethacat</p>
+      <Brand />
+      <header className="hero welcome-hero">
         <h1>Has anyone fed the cat yet?</h1>
         <p className="lede">
           One tap logs the meal. Everyone at home sees it at once, so the cat gets one dinner and
@@ -128,11 +130,14 @@ function Welcome({ onDone }: { onDone: () => Promise<void> }) {
         </p>
       </header>
 
-      <section className="status fed sample" aria-label="Example">
-        <p className="status-label">Example</p>
-        <p className="status-main">Fed by Jay at 7:15</p>
-        <p className="status-sub">“Half a can, she left the rest”</p>
-      </section>
+      <StatusPoster
+        state="fed"
+        eyebrow="Example"
+        title="Miso has eaten"
+        detail="Fed by Jay at 7:15 · Half a can"
+        badge="7:15"
+        compact
+      />
 
       <form className="card" onSubmit={submit}>
         <div className="tabs" role="tablist">
@@ -339,36 +344,39 @@ function Home({ household, userId }: { household: Household; userId: string }) {
 
   return (
     <>
-      <header className="top">
-        <p className="brand">Fethacat</p>
-        <p className="muted small">{Object.values(names).join(' · ')}</p>
-      </header>
+      <Brand petName={household.pet_name} memberNames={Object.values(names)} />
 
-      <section className={fedToday ? 'status fed' : 'status hungry'} aria-live="polite">
-        <p className="status-label">Has anyone fed {household.pet_name} yet?</p>
-        {!loaded ? (
-          <p className="status-main">Checking…</p>
-        ) : fedToday && last ? (
-          <>
-            <p className="status-main">
-              Fed by {who(last.fed_by)} at {timeOf(last.fed_at)}
-            </p>
-            <p className="status-sub">
-              {ago(last.fed_at, now)}
-              {last.note ? ` · “${last.note}”` : ''}
-            </p>
-          </>
-        ) : (
-          <>
-            <p className="status-main">Not yet today</p>
-            <p className="status-sub">
-              {last
-                ? `Last fed by ${who(last.fed_by)}, ${ago(last.fed_at, now)}`
-                : 'No feedings logged so far'}
-            </p>
-          </>
-        )}
-      </section>
+      {!loaded ? (
+        <StatusPoster
+          state="checking"
+          eyebrow="Today's status"
+          title="Checking the log…"
+          detail="Looking for the latest feeding"
+          live
+        />
+      ) : fedToday && last ? (
+        <StatusPoster
+          state="fed"
+          eyebrow="Fed today"
+          title={`${household.pet_name} has eaten`}
+          detail={`Fed by ${who(last.fed_by)} · ${ago(last.fed_at, now)}${last.note ? ` · ${last.note}` : ''}`}
+          badge={timeOf(last.fed_at)}
+          live
+        />
+      ) : (
+        <StatusPoster
+          state="hungry"
+          eyebrow="Today's status"
+          title={`${household.pet_name} hasn't eaten yet`}
+          detail={
+            last
+              ? `Last fed by ${who(last.fed_by)} · ${ago(last.fed_at, now)}`
+              : 'No feedings logged so far'
+          }
+          badge="Now"
+          live
+        />
+      )}
 
       {actionError && (
         <p className="error" role="alert">
