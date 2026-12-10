@@ -348,6 +348,140 @@ input::placeholder {
   overflow-wrap: anywhere;
 }
 
+.hint {
+  font-weight: 400;
+}
+
+.cat-status-card {
+  background: var(--color-mustard);
+}
+
+.cat-status {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cat-status li {
+  display: grid;
+  grid-template-columns: minmax(5.5rem, 0.8fr) 1.5fr;
+  gap: var(--space-3);
+  align-items: center;
+  padding: var(--space-3);
+  border: var(--border-strong);
+  background: var(--color-paper-light);
+  box-shadow: var(--shadow-small);
+}
+
+.cat-name {
+  font-family: var(--font-display);
+  font-size: 1.25rem;
+  font-weight: 800;
+  overflow-wrap: anywhere;
+}
+
+.cat-state {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  font-weight: 700;
+  min-width: 0;
+}
+
+.is-fed .cat-state {
+  color: var(--color-teal-dark);
+}
+
+.is-hungry .cat-state {
+  color: var(--color-vermilion-dark);
+}
+
+.cat-sub {
+  font-weight: 400;
+  font-size: 0.9rem;
+  color: var(--ink);
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin: 0;
+  padding: var(--space-4);
+  border: var(--border-strong);
+  background: var(--color-paper-light);
+}
+
+.chips legend {
+  padding: 0 var(--space-2);
+  font-size: 0.84rem;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.chip {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 3rem;
+  padding: var(--space-2) var(--space-3);
+  border: var(--border-strong);
+  border-radius: var(--radius-small);
+  background: var(--color-paper);
+  box-shadow: var(--shadow-small);
+  font-size: 0.94rem;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.chip:has(input:checked) {
+  background: var(--color-teal);
+  color: var(--color-paper-light);
+}
+
+.chip input {
+  flex: none;
+  width: 1.25rem;
+  height: 1.25rem;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  box-shadow: none;
+  accent-color: var(--color-mustard);
+}
+
+.log-cats {
+  font-weight: 800;
+  overflow-wrap: anywhere;
+}
+
+.secondary.add {
+  flex: 0 0 auto;
+  padding-inline: var(--space-5);
+}
+
+.add-cat-form input {
+  flex: 1 1 12rem;
+  width: auto;
+}
+
+.card > .link {
+  align-self: center;
+}
+
+.move-card {
+  background: var(--color-teal);
+  color: var(--color-paper-light);
+}
+
+.move-card .muted {
+  color: var(--color-paper-light);
+}
+
 @media (min-width: 48rem) {
   .shell {
     padding-block-start: var(--space-8);
@@ -389,11 +523,16 @@ input::placeholder {
     gap: var(--space-2);
   }
 
-  .log li {
+  .log li,
+  .cat-status li {
     grid-template-columns: 1fr auto;
   }
 
   .log-time {
+    grid-column: 1 / -1;
+  }
+
+  .cat-state {
     grid-column: 1 / -1;
   }
 }
