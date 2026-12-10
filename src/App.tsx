@@ -222,8 +222,10 @@ function Home({ household, userId }: { household: Household; userId: string }) {
   const [copied, setCopied] = useState<string | null>(null)
   const [now, setNow] = useState(() => Date.now())
   const tapHandled = useRef(false)
+  const refreshSeq = useRef(0)
 
   const refresh = useCallback(async () => {
+    const seq = ++refreshSeq.current
     const [feedingResult, memberResult] = await Promise.all([
       supabase
         .from('feedings')
@@ -239,6 +241,8 @@ function Home({ household, userId }: { household: Household; userId: string }) {
       return null
     }
     const rows: Feeding[] = feedingResult.data ?? []
+    // A newer refresh started while this one ran: do not overwrite its result.
+    if (seq !== refreshSeq.current) return rows
     setError(null)
     setFeedings(rows)
     setNames(
