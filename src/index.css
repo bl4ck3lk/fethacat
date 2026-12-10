@@ -315,3 +315,110 @@ button:disabled {
   border-radius: 10px;
   overflow-wrap: anywhere;
 }
+
+.hint {
+  font-weight: 400;
+}
+
+.cat-status {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+}
+
+.cat-status li {
+  display: flex;
+  gap: 12px;
+  align-items: baseline;
+  padding: 10px 0;
+  border-top: 1.5px solid rgb(43 33 24 / 0.18);
+}
+
+.cat-status li:first-child {
+  border-top: none;
+}
+
+.cat-name {
+  font-family: 'Young Serif', Georgia, serif;
+  font-size: 1.25rem;
+  min-width: 5.2em;
+  max-width: 45%;
+  overflow-wrap: anywhere;
+}
+
+.cat-state {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  font-weight: 700;
+  min-width: 0;
+}
+
+.is-fed .cat-state {
+  color: var(--fed);
+}
+
+.is-hungry .cat-state {
+  color: var(--tabby-dark);
+}
+
+.cat-sub {
+  font-weight: 400;
+  font-size: 0.9rem;
+  color: var(--ink);
+}
+
+.chips {
+  border: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.chips legend {
+  font-weight: 600;
+  font-size: 0.9rem;
+  padding: 0;
+  margin-bottom: 8px;
+}
+
+.chip {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  border: 1.5px solid var(--ink);
+  border-radius: 999px;
+  background: #fff;
+  font-size: 1rem;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.chip:has(input:checked) {
+  background: var(--fed-bg);
+}
+
+.chip input {
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  accent-color: var(--fed);
+  flex: none;
+}
+
+.log-cats {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.secondary.add {
+  flex: none;
+  padding: 12px 20px;
+}
+
+.card > .link {
+  align-self: center;
+}

@@ -2,8 +2,9 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { supabase } from './supabase'
 
-type Household = { id: string; pet_name: string; invite_code: string }
-type Feeding = { id: string; fed_by: string; fed_at: string; note: string | null }
+type Household = { id: string; invite_code: string }
+type Cat = { id: string; name: string }
+type Feeding = { id: string; cat_id: string; fed_by: string; fed_at: string; note: string | null }
 
 const NOTE_MAX = 200
 // A second NFC tap inside this window does not log a second feeding.
@@ -15,6 +16,11 @@ function timeOf(iso: string) {
 
 function isToday(iso: string) {
   return new Date(iso).toDateString() === new Date().toDateString()
+}
+
+function listNames(names: string[]) {
+  if (names.length <= 1) return names[0] ?? ''
+  return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
 }
 
 function ago(iso: string, now: number) {
@@ -44,7 +50,7 @@ export default function App() {
     }
     const { data, error: queryError } = await supabase
       .from('members')
-      .select('households(id, pet_name, invite_code)')
+      .select('households(id, invite_code)')
       .eq('user_id', uid)
       .order('created_at', { ascending: false })
       .limit(1)
@@ -83,7 +89,7 @@ export default function App() {
 }
 
 function Welcome({ onDone }: { onDone: () => Promise<void> }) {
-  const [mode, setMode] = useState<'create' | 'join'>(() =>
+  const [mode, setMode] = useState<'create' | 'join' | 'move'>(() =>
     new URLSearchParams(location.search).get('code') ? 'join' : 'create',
   )
   const [name, setName] = useState('')
@@ -105,16 +111,35 @@ function Welcome({ onDone }: { onDone: () => Promise<void> }) {
         return
       }
     }
-    const { error: rpcError } =
-      mode === 'create'
-        ? await supabase.rpc('create_household', { p_pet_name: petName, p_display_name: name })
-        : await supabase.rpc('join_household', { p_code: code, p_display_name: name })
-    if (rpcError) {
-      setError(rpcError.message)
+    // A wrong code gives no error from the server: join returns null and move returns false.
+    let failure: string | null
+    if (mode === 'create') {
+      const { error: rpcError } = await supabase.rpc('create_household', {
+        p_pet_name: petName,
+        p_display_name: name,
+      })
+      failure = rpcError?.message ?? null
+    } else if (mode === 'join') {
+      const { data, error: rpcError } = await supabase.rpc('join_household', {
+        p_code: code,
+        p_display_name: name,
+      })
+      failure = rpcError?.message ?? (data ? null : 'Invite code not found.')
+    } else {
+      const { data, error: rpcError } = await supabase.rpc('claim_transfer_code', { p_code: code })
+      failure = rpcError?.message ?? (data ? null : 'Move code not found or expired.')
+    }
+    if (failure) {
+      setError(failure)
       setBusy(false)
       return
     }
     await onDone()
+  }
+
+  function switchMode(next: 'create' | 'join' | 'move') {
+    setMode(next)
+    setError(null)
   }
 
   return (
@@ -135,38 +160,50 @@ function Welcome({ onDone }: { onDone: () => Promise<void> }) {
       </section>
 
       <form className="card" onSubmit={submit}>
-        <div className="tabs" role="tablist">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={mode === 'create'}
-            className={mode === 'create' ? 'tab on' : 'tab'}
-            onClick={() => setMode('create')}
-          >
-            Start a household
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={mode === 'join'}
-            className={mode === 'join' ? 'tab on' : 'tab'}
-            onClick={() => setMode('join')}
-          >
-            Join with a code
-          </button>
-        </div>
+        {mode === 'move' ? (
+          <>
+            <h2>Move from another phone</h2>
+            <p className="muted small">
+              On the old phone, open Fethacat and tap “Get a move code”. Type that code here. Your
+              name and your feedings move to this phone.
+            </p>
+          </>
+        ) : (
+          <div className="tabs" role="tablist">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === 'create'}
+              className={mode === 'create' ? 'tab on' : 'tab'}
+              onClick={() => switchMode('create')}
+            >
+              Start a household
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === 'join'}
+              className={mode === 'join' ? 'tab on' : 'tab'}
+              onClick={() => switchMode('join')}
+            >
+              Join with a code
+            </button>
+          </div>
+        )}
 
-        <label>
-          Your name
-          <input
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            placeholder="Jay"
-            maxLength={30}
-            required
-            autoComplete="given-name"
-          />
-        </label>
+        {mode !== 'move' && (
+          <label>
+            Your name
+            <input
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="Jay"
+              maxLength={30}
+              required
+              autoComplete="given-name"
+            />
+          </label>
+        )}
 
         {mode === 'create' ? (
           <label>
@@ -178,10 +215,11 @@ function Welcome({ onDone }: { onDone: () => Promise<void> }) {
               maxLength={40}
               required
             />
+            <span className="muted small hint">You can add more cats after this step.</span>
           </label>
         ) : (
           <label>
-            Invite code
+            {mode === 'join' ? 'Invite code' : 'Move code'}
             <input
               value={code}
               onChange={(e) => setCode(e.target.value.toUpperCase())}
@@ -202,9 +240,20 @@ function Welcome({ onDone }: { onDone: () => Promise<void> }) {
         )}
 
         <button className="primary" disabled={busy}>
-          {busy ? 'One moment…' : mode === 'create' ? 'Start' : 'Join'}
+          {busy ? 'One moment…' : mode === 'create' ? 'Start' : mode === 'join' ? 'Join' : 'Move'}
         </button>
-        <p className="muted small">No email or password. This phone remembers you.</p>
+        {mode === 'move' ? (
+          <button type="button" className="link" onClick={() => switchMode('create')}>
+            Back
+          </button>
+        ) : (
+          <>
+            <p className="muted small">No email or password. This phone remembers you.</p>
+            <button type="button" className="link" onClick={() => switchMode('move')}>
+              New phone? Move from another phone
+            </button>
+          </>
+        )}
       </form>
     </>
   )
@@ -212,8 +261,13 @@ function Welcome({ onDone }: { onDone: () => Promise<void> }) {
 
 function Home({ household, userId }: { household: Household; userId: string }) {
   const [feedings, setFeedings] = useState<Feeding[]>([])
+  const [cats, setCats] = useState<Cat[]>([])
   const [names, setNames] = useState<Record<string, string>>({})
+  // Cats that the next feeding leaves out. The default is to feed every cat.
+  const [skipped, setSkipped] = useState<string[]>([])
   const [note, setNote] = useState('')
+  const [newCat, setNewCat] = useState('')
+  const [moveCode, setMoveCode] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [loaded, setLoaded] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -226,65 +280,92 @@ function Home({ household, userId }: { household: Household; userId: string }) {
 
   const refresh = useCallback(async () => {
     const seq = ++refreshSeq.current
-    const [feedingResult, memberResult] = await Promise.all([
+    const [feedingResult, memberResult, catResult] = await Promise.all([
       supabase
         .from('feedings')
-        .select('id, fed_by, fed_at, note')
+        .select('id, cat_id, fed_by, fed_at, note')
         .eq('household_id', household.id)
         .order('fed_at', { ascending: false })
-        .limit(50),
+        .limit(200),
       supabase.from('members').select('user_id, display_name').eq('household_id', household.id),
+      supabase
+        .from('cats')
+        .select('id, name')
+        .eq('household_id', household.id)
+        .order('created_at')
+        .order('id'),
     ])
-    const failure = feedingResult.error ?? memberResult.error
+    const failure = feedingResult.error ?? memberResult.error ?? catResult.error
     if (failure) {
       setError(failure.message)
       return null
     }
     const rows: Feeding[] = feedingResult.data ?? []
+    const catRows: Cat[] = catResult.data ?? []
     // A newer refresh started while this one ran: do not overwrite its result.
-    if (seq !== refreshSeq.current) return rows
+    if (seq !== refreshSeq.current) return { rows, catRows }
     setError(null)
     setFeedings(rows)
+    setCats(catRows)
     setNames(
       Object.fromEntries((memberResult.data ?? []).map((m) => [m.user_id, m.display_name])),
     )
     setNow(Date.now())
     setLoaded(true)
-    return rows
+    return { rows, catRows }
   }, [household.id])
 
+  // One row per cat in one request: the rows share the same fed_at.
   const logFeeding = useCallback(
-    async (text: string) => {
+    async (text: string, catIds: string[]) => {
+      if (catIds.length === 0) return
       setBusy(true)
-      const { error: insertError } = await supabase
-        .from('feedings')
-        .insert({ household_id: household.id, note: text.trim() || null })
+      const { error: insertError } = await supabase.from('feedings').insert(
+        catIds.map((catId) => ({
+          household_id: household.id,
+          cat_id: catId,
+          note: text.trim() || null,
+        })),
+      )
       setActionError(insertError ? `The feeding was not saved: ${insertError.message}` : null)
-      if (!insertError) setNote('')
+      if (!insertError) {
+        setNote('')
+        setSkipped([])
+      }
       await refresh()
       setBusy(false)
     },
     [household.id, refresh],
   )
 
-  // First load. A link with ?tap=1 (an NFC tag) logs a feeding on open.
+  // First load. A link with ?tap=1 (an NFC tag) logs a feeding for every cat on open.
   useEffect(() => {
     void (async () => {
-      const rows = await refresh()
+      const result = await refresh()
       const params = new URLSearchParams(location.search)
-      if (!rows || tapHandled.current || params.get('tap') !== '1') return
+      if (!result || tapHandled.current || params.get('tap') !== '1') return
       tapHandled.current = true
       history.replaceState(null, '', location.pathname)
-      const mine = rows.find((f) => f.fed_by === userId)
-      if (mine && Date.now() - new Date(mine.fed_at).getTime() < TAP_REPEAT_MS) return
-      await logFeeding('')
+      // Leave out each cat that this user fed inside the repeat window.
+      const recent = new Set(
+        result.rows
+          .filter(
+            (f) =>
+              f.fed_by === userId && Date.now() - new Date(f.fed_at).getTime() < TAP_REPEAT_MS,
+          )
+          .map((f) => f.cat_id),
+      )
+      await logFeeding(
+        '',
+        result.catRows.filter((c) => !recent.has(c.id)).map((c) => c.id),
+      )
     })()
   }, [refresh, logFeeding, userId])
 
   // Live updates from other members, plus a refresh when the app returns to view.
   useEffect(() => {
     const channel = supabase
-      .channel(`feedings:${household.id}`)
+      .channel(`household:${household.id}`)
       .on(
         'postgres_changes',
         {
@@ -297,6 +378,9 @@ function Home({ household, userId }: { household: Household; userId: string }) {
       )
       // Delete events carry only the row id and cannot be filtered by household.
       .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'feedings' }, () =>
+        void refresh(),
+      )
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'cats' }, () =>
         void refresh(),
       )
       // Refresh when the subscription connects or reconnects, to pick up missed changes.
@@ -315,10 +399,35 @@ function Home({ household, userId }: { household: Household; userId: string }) {
     }
   }, [household.id, refresh])
 
-  async function undo(id: string) {
-    const { error: deleteError } = await supabase.from('feedings').delete().eq('id', id)
+  async function undo(ids: string[]) {
+    const { error: deleteError } = await supabase.from('feedings').delete().in('id', ids)
     setActionError(deleteError ? `The undo failed: ${deleteError.message}` : null)
     await refresh()
+  }
+
+  async function addCat(event: FormEvent) {
+    event.preventDefault()
+    const name = newCat.trim()
+    if (!name) return
+    const { error: insertError } = await supabase
+      .from('cats')
+      .insert({ household_id: household.id, name })
+    setActionError(insertError ? `The cat was not added: ${insertError.message}` : null)
+    if (!insertError) setNewCat('')
+    await refresh()
+  }
+
+  async function removeCat(cat: Cat) {
+    if (!confirm(`Remove ${cat.name}? This also deletes the feeding log of ${cat.name}.`)) return
+    const { error: deleteError } = await supabase.from('cats').delete().eq('id', cat.id)
+    setActionError(deleteError ? `The cat was not removed: ${deleteError.message}` : null)
+    await refresh()
+  }
+
+  async function getMoveCode() {
+    const { data, error: rpcError } = await supabase.rpc('create_transfer_code')
+    setActionError(rpcError ? `No move code: ${rpcError.message}` : null)
+    setMoveCode(rpcError ? null : (data as string))
   }
 
   async function copy(label: string, text: string) {
@@ -332,10 +441,39 @@ function Home({ household, userId }: { household: Household; userId: string }) {
   }
 
   const who = (id: string) => (id === userId ? 'you' : (names[id] ?? 'someone'))
-  const last = feedings[0]
-  const today = feedings.filter((f) => isToday(f.fed_at))
-  const fedToday = today.length > 0
+  const catName = (id: string) => cats.find((c) => c.id === id)?.name ?? 'a cat'
+  const lastFor = (catId: string) => feedings.find((f) => f.cat_id === catId)
+  // With one cat there is no checkbox, so that cat is always selected.
+  const selected = cats.length === 1 ? cats : cats.filter((c) => !skipped.includes(c.id))
+  const allFedToday =
+    cats.length > 0 &&
+    cats.every((c) => {
+      const last = lastFor(c.id)
+      return last !== undefined && isToday(last.fed_at)
+    })
+  const everyone = cats.length === 1 ? cats[0].name : 'the cats'
+  const feedLabel =
+    selected.length === 0
+      ? 'Choose a cat'
+      : selected.length === cats.length && cats.length > 2
+        ? `I fed all ${cats.length} cats`
+        : `I fed ${listNames(selected.map((c) => c.name))}`
+
+  // Today's meals: rows with the same person and the same time are one meal.
+  const meals: { key: string; first: Feeding; ids: string[]; catIds: string[] }[] = []
+  for (const f of feedings) {
+    if (!isToday(f.fed_at)) continue
+    const key = `${f.fed_by}|${f.fed_at}`
+    const meal = meals.find((m) => m.key === key)
+    if (meal) {
+      meal.ids.push(f.id)
+      meal.catIds.push(f.cat_id)
+    } else {
+      meals.push({ key, first: f, ids: [f.id], catIds: [f.cat_id] })
+    }
+  }
   const base = `${location.origin}${location.pathname}`
+  const only = cats.length === 1 ? lastFor(cats[0].id) : undefined
 
   return (
     <>
@@ -344,26 +482,48 @@ function Home({ household, userId }: { household: Household; userId: string }) {
         <p className="muted small">{Object.values(names).join(' · ')}</p>
       </header>
 
-      <section className={fedToday ? 'status fed' : 'status hungry'} aria-live="polite">
-        <p className="status-label">Has anyone fed {household.pet_name} yet?</p>
+      <section className={allFedToday ? 'status fed' : 'status hungry'} aria-live="polite">
+        <p className="status-label">Has anyone fed {everyone} yet?</p>
         {!loaded ? (
           <p className="status-main">Checking…</p>
-        ) : fedToday && last ? (
+        ) : cats.length > 1 ? (
+          <ul className="cat-status">
+            {cats.map((c) => {
+              const last = lastFor(c.id)
+              const fed = last !== undefined && isToday(last.fed_at)
+              return (
+                <li key={c.id} className={fed ? 'is-fed' : 'is-hungry'}>
+                  <span className="cat-name">{c.name}</span>
+                  <span className="cat-state">
+                    {fed && last
+                      ? `Fed by ${who(last.fed_by)} at ${timeOf(last.fed_at)}`
+                      : 'Not yet today'}
+                    <span className="cat-sub">
+                      {last
+                        ? `${fed ? '' : `Last fed by ${who(last.fed_by)}, `}${ago(last.fed_at, now)}`
+                        : 'No feedings logged so far'}
+                    </span>
+                  </span>
+                </li>
+              )
+            })}
+          </ul>
+        ) : only && isToday(only.fed_at) ? (
           <>
             <p className="status-main">
-              Fed by {who(last.fed_by)} at {timeOf(last.fed_at)}
+              Fed by {who(only.fed_by)} at {timeOf(only.fed_at)}
             </p>
             <p className="status-sub">
-              {ago(last.fed_at, now)}
-              {last.note ? ` · “${last.note}”` : ''}
+              {ago(only.fed_at, now)}
+              {only.note ? ` · “${only.note}”` : ''}
             </p>
           </>
         ) : (
           <>
             <p className="status-main">Not yet today</p>
             <p className="status-sub">
-              {last
-                ? `Last fed by ${who(last.fed_by)}, ${ago(last.fed_at, now)}`
+              {only
+                ? `Last fed by ${who(only.fed_by)}, ${ago(only.fed_at, now)}`
                 : 'No feedings logged so far'}
             </p>
           </>
@@ -385,9 +545,31 @@ function Home({ household, userId }: { household: Household; userId: string }) {
         className="card"
         onSubmit={(e) => {
           e.preventDefault()
-          void logFeeding(note)
+          void logFeeding(
+            note,
+            selected.map((c) => c.id),
+          )
         }}
       >
+        {cats.length > 1 && (
+          <fieldset className="chips">
+            <legend>Who ate?</legend>
+            {cats.map((c) => (
+              <label key={c.id} className="chip">
+                <input
+                  type="checkbox"
+                  checked={!skipped.includes(c.id)}
+                  onChange={(e) =>
+                    setSkipped((prev) =>
+                      e.target.checked ? prev.filter((id) => id !== c.id) : [...prev, c.id],
+                    )
+                  }
+                />
+                {c.name}
+              </label>
+            ))}
+          </fieldset>
+        )}
         <label>
           Note (optional)
           <input
@@ -397,26 +579,29 @@ function Home({ household, userId }: { household: Household; userId: string }) {
             maxLength={NOTE_MAX}
           />
         </label>
-        <button className="primary big" disabled={busy}>
-          {busy ? 'Logging…' : `I fed ${household.pet_name}`}
+        <button className="primary big" disabled={busy || !loaded || selected.length === 0}>
+          {busy ? 'Logging…' : feedLabel}
         </button>
       </form>
 
       <section className="card">
         <h2>Today</h2>
-        {today.length === 0 ? (
+        {meals.length === 0 ? (
           <p className="muted">Nothing logged today.</p>
         ) : (
           <ul className="log">
-            {today.map((f) => (
-              <li key={f.id}>
-                <span className="log-time">{timeOf(f.fed_at)}</span>
+            {meals.map((m) => (
+              <li key={m.key}>
+                <span className="log-time">{timeOf(m.first.fed_at)}</span>
                 <span className="log-body">
-                  <strong>{who(f.fed_by)}</strong>
-                  {f.note && <span className="log-note">{f.note}</span>}
+                  <strong>{who(m.first.fed_by)}</strong>
+                  {cats.length > 1 && (
+                    <span className="log-cats">{listNames(m.catIds.map(catName))}</span>
+                  )}
+                  {m.first.note && <span className="log-note">{m.first.note}</span>}
                 </span>
-                {f.fed_by === userId && (
-                  <button type="button" className="link" onClick={() => void undo(f.id)}>
+                {m.first.fed_by === userId && (
+                  <button type="button" className="link" onClick={() => void undo(m.ids)}>
                     Undo
                   </button>
                 )}
@@ -424,6 +609,35 @@ function Home({ household, userId }: { household: Household; userId: string }) {
             ))}
           </ul>
         )}
+      </section>
+
+      <section className="card">
+        <h2>Cats</h2>
+        <ul className="log">
+          {cats.map((c) => (
+            <li key={c.id}>
+              <span className="log-body">
+                <strong>{c.name}</strong>
+              </span>
+              {cats.length > 1 && (
+                <button type="button" className="link" onClick={() => void removeCat(c)}>
+                  Remove
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+        <form className="row" onSubmit={addCat}>
+          <input
+            value={newCat}
+            onChange={(e) => setNewCat(e.target.value)}
+            placeholder="Another cat's name"
+            aria-label="Another cat's name"
+            maxLength={40}
+            required
+          />
+          <button className="secondary add">Add</button>
+        </form>
       </section>
 
       <section className="card">
@@ -447,9 +661,35 @@ function Home({ household, userId }: { household: Household; userId: string }) {
           </button>
         </div>
         <p className="muted small">
-          NFC: write the tag link to a tag on the food container. A phone that touches the tag
-          logs a feeding.
+          NFC: write the tag link to a tag at the feeding spot. A phone that touches the tag logs a
+          feeding for every cat.
         </p>
+      </section>
+
+      <section className="card">
+        <h2>Move to a new phone</h2>
+        {moveCode ? (
+          <>
+            <p className="invite">{moveCode}</p>
+            <p className="muted small">
+              On the new phone, open Fethacat, tap “New phone? Move from another phone”, and type
+              this code. It works once and for 10 minutes. After the move, this phone has no access
+              to the household.
+            </p>
+            <button type="button" className="secondary" onClick={() => void getMoveCode()}>
+              Get a new code
+            </button>
+          </>
+        ) : (
+          <>
+            <p className="muted small">
+              A one-time code moves your name and your feedings to another phone.
+            </p>
+            <button type="button" className="secondary" onClick={() => void getMoveCode()}>
+              Get a move code
+            </button>
+          </>
+        )}
       </section>
     </>
   )
