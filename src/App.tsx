@@ -217,6 +217,8 @@ function Home({ household, userId }: { household: Household; userId: string }) {
   const [busy, setBusy] = useState(false)
   const [loaded, setLoaded] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // A failed action keeps its message until the next action. A refresh does not clear it.
+  const [actionError, setActionError] = useState<string | null>(null)
   const [copied, setCopied] = useState<string | null>(null)
   const [now, setNow] = useState(() => Date.now())
   const tapHandled = useRef(false)
@@ -253,8 +255,8 @@ function Home({ household, userId }: { household: Household; userId: string }) {
       const { error: insertError } = await supabase
         .from('feedings')
         .insert({ household_id: household.id, note: text.trim() || null })
-      if (insertError) setError(insertError.message)
-      else setNote('')
+      setActionError(insertError ? `The feeding was not saved: ${insertError.message}` : null)
+      if (!insertError) setNote('')
       await refresh()
       setBusy(false)
     },
@@ -293,7 +295,10 @@ function Home({ household, userId }: { household: Household; userId: string }) {
       .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'feedings' }, () =>
         void refresh(),
       )
-      .subscribe()
+      // Refresh when the subscription connects or reconnects, to pick up missed changes.
+      .subscribe((status) => {
+        if (status === 'SUBSCRIBED') void refresh()
+      })
     const onVisible = () => {
       if (document.visibilityState === 'visible') void refresh()
     }
@@ -308,7 +313,7 @@ function Home({ household, userId }: { household: Household; userId: string }) {
 
   async function undo(id: string) {
     const { error: deleteError } = await supabase.from('feedings').delete().eq('id', id)
-    if (deleteError) setError(deleteError.message)
+    setActionError(deleteError ? `The undo failed: ${deleteError.message}` : null)
     await refresh()
   }
 
@@ -318,7 +323,7 @@ function Home({ household, userId }: { household: Household; userId: string }) {
       setCopied(label)
       setTimeout(() => setCopied(null), 2000)
     } catch {
-      setError(`Copy failed. The ${label} is: ${text}`)
+      setActionError(`Copy failed. The ${label} is: ${text}`)
     }
   }
 
@@ -361,6 +366,11 @@ function Home({ household, userId }: { household: Household; userId: string }) {
         )}
       </section>
 
+      {actionError && (
+        <p className="error" role="alert">
+          {actionError}
+        </p>
+      )}
       {error && (
         <p className="error" role="alert">
           {error}
