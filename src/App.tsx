@@ -346,11 +346,18 @@ function Home({ household, userId }: { household: Household; userId: string }) {
       if (!result || tapHandled.current || params.get('tap') !== '1') return
       tapHandled.current = true
       history.replaceState(null, '', location.pathname)
-      const mine = result.rows.find((f) => f.fed_by === userId)
-      if (mine && Date.now() - new Date(mine.fed_at).getTime() < TAP_REPEAT_MS) return
+      // Leave out each cat that this user fed inside the repeat window.
+      const recent = new Set(
+        result.rows
+          .filter(
+            (f) =>
+              f.fed_by === userId && Date.now() - new Date(f.fed_at).getTime() < TAP_REPEAT_MS,
+          )
+          .map((f) => f.cat_id),
+      )
       await logFeeding(
         '',
-        result.catRows.map((c) => c.id),
+        result.catRows.filter((c) => !recent.has(c.id)).map((c) => c.id),
       )
     })()
   }, [refresh, logFeeding, userId])
@@ -436,7 +443,8 @@ function Home({ household, userId }: { household: Household; userId: string }) {
   const who = (id: string) => (id === userId ? 'you' : (names[id] ?? 'someone'))
   const catName = (id: string) => cats.find((c) => c.id === id)?.name ?? 'a cat'
   const lastFor = (catId: string) => feedings.find((f) => f.cat_id === catId)
-  const selected = cats.filter((c) => !skipped.includes(c.id))
+  // With one cat there is no checkbox, so that cat is always selected.
+  const selected = cats.length === 1 ? cats : cats.filter((c) => !skipped.includes(c.id))
   const allFedToday =
     cats.length > 0 &&
     cats.every((c) => {
@@ -668,6 +676,9 @@ function Home({ household, userId }: { household: Household; userId: string }) {
               this code. It works once and for 10 minutes. After the move, this phone has no access
               to the household.
             </p>
+            <button type="button" className="secondary" onClick={() => void getMoveCode()}>
+              Get a new code
+            </button>
           </>
         ) : (
           <>
