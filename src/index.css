@@ -279,6 +279,17 @@ button:disabled {
   min-width: 0;
 }
 
+.tag-mark {
+  margin-left: 8px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--fed-bg);
+  color: var(--fed);
+  font-size: 0.8rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
 .log-note {
   color: var(--muted);
   overflow-wrap: anywhere;

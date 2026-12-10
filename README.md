@@ -13,9 +13,9 @@ Built at Supabase Builder Day.
 - A feeding can have a short note, for example "half a can".
 - You can undo your own entries.
 - Others join the household with an 8-character invite code or an invite link.
-- NFC: write the link `https://bl4ck3lk.github.io/fethacat/?tap=1` to a tag on the food
-  container. A phone that touches the tag opens the app and logs a feeding for every cat.
-  A second tap inside 2 minutes does not log a second feeding.
+- NFC: the person who started the household taps "Copy NFC tag link" and writes that link to a
+  tag at the feeding spot. A phone that touches the tag opens the app and logs a feeding for
+  every cat, marked "via tag". A second tap inside 2 minutes does not log a second feeding.
 - New phone: the old phone gives a one-time move code, valid for 10 minutes. The new phone
   takes over your name and your feedings, and the old phone loses access.
 
@@ -43,5 +43,7 @@ The Supabase URL and publishable key in `src/supabase.ts` are public by design.
 - A session lives in one browser. If you clear the browser data without a move code, you
   join again with the invite code as a new member.
 - Anyone who has the invite code can join the household and read its log.
+- The "via tag" mark is not proof of presence. The tag holds a normal link with a secret
+  token, so a person who touched the tag once can save the link and use it from anywhere.
 - A user can try 10 wrong invite codes or move codes per hour. There is no CAPTCHA on
   anonymous sign-in; Supabase limits those sign-ins per IP address.

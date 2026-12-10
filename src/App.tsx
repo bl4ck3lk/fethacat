@@ -4,7 +4,15 @@ import { supabase } from './supabase'
 
 type Household = { id: string; invite_code: string }
 type Cat = { id: string; name: string }
-type Feeding = { id: string; cat_id: string; fed_by: string; fed_at: string; note: string | null }
+type Feeding = {
+  id: string
+  cat_id: string
+  fed_by: string
+  fed_at: string
+  note: string | null
+  // The server sets this when the feeding came through the household's tag link.
+  via_tag: boolean
+}
 
 const NOTE_MAX = 200
 // A second NFC tap inside this window does not log a second feeding.
@@ -89,9 +97,10 @@ export default function App() {
 }
 
 function Welcome({ onDone }: { onDone: () => Promise<void> }) {
-  const [mode, setMode] = useState<'create' | 'join' | 'move'>(() =>
-    new URLSearchParams(location.search).get('code') ? 'join' : 'create',
-  )
+  const [mode, setMode] = useState<'create' | 'join' | 'move'>(() => {
+    const params = new URLSearchParams(location.search)
+    return params.get('code') || params.get('tag') ? 'join' : 'create'
+  })
   const [name, setName] = useState('')
   const [petName, setPetName] = useState('')
   const [code, setCode] = useState(() => new URLSearchParams(location.search).get('code') ?? '')
@@ -268,6 +277,9 @@ function Home({ household, userId }: { household: Household; userId: string }) {
   const [note, setNote] = useState('')
   const [newCat, setNewCat] = useState('')
   const [moveCode, setMoveCode] = useState<string | null>(null)
+  // The first member started the household. Only that member can make tag links.
+  const [starterId, setStarterId] = useState<string | null>(null)
+  const [tagToken, setTagToken] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [loaded, setLoaded] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -283,11 +295,16 @@ function Home({ household, userId }: { household: Household; userId: string }) {
     const [feedingResult, memberResult, catResult] = await Promise.all([
       supabase
         .from('feedings')
-        .select('id, cat_id, fed_by, fed_at, note')
+        .select('id, cat_id, fed_by, fed_at, note, via_tag')
         .eq('household_id', household.id)
         .order('fed_at', { ascending: false })
         .limit(200),
-      supabase.from('members').select('user_id, display_name').eq('household_id', household.id),
+      supabase
+        .from('members')
+        .select('user_id, display_name')
+        .eq('household_id', household.id)
+        .order('created_at')
+        .order('user_id'),
       supabase
         .from('cats')
         .select('id, name')
@@ -310,6 +327,7 @@ function Home({ household, userId }: { household: Household; userId: string }) {
     setNames(
       Object.fromEntries((memberResult.data ?? []).map((m) => [m.user_id, m.display_name])),
     )
+    setStarterId(memberResult.data?.[0]?.user_id ?? null)
     setNow(Date.now())
     setLoaded(true)
     return { rows, catRows }
@@ -338,14 +356,34 @@ function Home({ household, userId }: { household: Household; userId: string }) {
     [household.id, refresh],
   )
 
-  // First load. A link with ?tap=1 (an NFC tag) logs a feeding for every cat on open.
+  // The server checks the token, leaves out repeat taps, and marks the rows "via tag".
+  const logTagFeeding = useCallback(
+    async (token: string) => {
+      setBusy(true)
+      const { data, error: rpcError } = await supabase.rpc('log_tag_feeding', { p_token: token })
+      const failure =
+        rpcError?.message ?? (data === null ? 'this tag is not for your household.' : null)
+      setActionError(failure ? `The feeding was not saved: ${failure}` : null)
+      await refresh()
+      setBusy(false)
+    },
+    [refresh],
+  )
+
+  // First load. A tag link logs a feeding for every cat on open: ?tag=TOKEN with the
+  // "via tag" mark, or ?tap=1 (the older link) without it.
   useEffect(() => {
     void (async () => {
       const result = await refresh()
       const params = new URLSearchParams(location.search)
-      if (!result || tapHandled.current || params.get('tap') !== '1') return
+      const token = params.get('tag')
+      if (!result || tapHandled.current || (!token && params.get('tap') !== '1')) return
       tapHandled.current = true
       history.replaceState(null, '', location.pathname)
+      if (token) {
+        await logTagFeeding(token)
+        return
+      }
       // Leave out each cat that this user fed inside the repeat window.
       const recent = new Set(
         result.rows
@@ -360,7 +398,18 @@ function Home({ household, userId }: { household: Household; userId: string }) {
         result.catRows.filter((c) => !recent.has(c.id)).map((c) => c.id),
       )
     })()
-  }, [refresh, logFeeding, userId])
+  }, [refresh, logFeeding, logTagFeeding, userId])
+
+  useEffect(() => {
+    if (starterId !== userId) return
+    void (async () => {
+      const { data, error: rpcError } = await supabase.rpc('tag_link_token', {
+        p_household_id: household.id,
+      })
+      if (rpcError) setActionError(`No tag link: ${rpcError.message}`)
+      else setTagToken(data as string)
+    })()
+  }, [starterId, userId, household.id])
 
   // Live updates from other members, plus a refresh when the app returns to view.
   useEffect(() => {
@@ -443,6 +492,7 @@ function Home({ household, userId }: { household: Household; userId: string }) {
   const who = (id: string) => (id === userId ? 'you' : (names[id] ?? 'someone'))
   const catName = (id: string) => cats.find((c) => c.id === id)?.name ?? 'a cat'
   const lastFor = (catId: string) => feedings.find((f) => f.cat_id === catId)
+  const viaTag = (f: Feeding) => (f.via_tag ? ' · via tag' : '')
   // With one cat there is no checkbox, so that cat is always selected.
   const selected = cats.length === 1 ? cats : cats.filter((c) => !skipped.includes(c.id))
   const allFedToday =
@@ -500,7 +550,7 @@ function Home({ household, userId }: { household: Household; userId: string }) {
                       : 'Not yet today'}
                     <span className="cat-sub">
                       {last
-                        ? `${fed ? '' : `Last fed by ${who(last.fed_by)}, `}${ago(last.fed_at, now)}`
+                        ? `${fed ? '' : `Last fed by ${who(last.fed_by)}, `}${ago(last.fed_at, now)}${viaTag(last)}`
                         : 'No feedings logged so far'}
                     </span>
                   </span>
@@ -515,6 +565,7 @@ function Home({ household, userId }: { household: Household; userId: string }) {
             </p>
             <p className="status-sub">
               {ago(only.fed_at, now)}
+              {viaTag(only)}
               {only.note ? ` · “${only.note}”` : ''}
             </p>
           </>
@@ -523,7 +574,7 @@ function Home({ household, userId }: { household: Household; userId: string }) {
             <p className="status-main">Not yet today</p>
             <p className="status-sub">
               {only
-                ? `Last fed by ${who(only.fed_by)}, ${ago(only.fed_at, now)}`
+                ? `Last fed by ${who(only.fed_by)}, ${ago(only.fed_at, now)}${viaTag(only)}`
                 : 'No feedings logged so far'}
             </p>
           </>
@@ -594,7 +645,10 @@ function Home({ household, userId }: { household: Household; userId: string }) {
               <li key={m.key}>
                 <span className="log-time">{timeOf(m.first.fed_at)}</span>
                 <span className="log-body">
-                  <strong>{who(m.first.fed_by)}</strong>
+                  <span>
+                    <strong>{who(m.first.fed_by)}</strong>
+                    {m.first.via_tag && <span className="tag-mark">via tag</span>}
+                  </span>
                   {cats.length > 1 && (
                     <span className="log-cats">{listNames(m.catIds.map(catName))}</span>
                   )}
@@ -652,18 +706,23 @@ function Home({ household, userId }: { household: Household; userId: string }) {
           >
             {copied === 'invite link' ? 'Copied' : 'Copy invite link'}
           </button>
-          <button
-            type="button"
-            className="secondary"
-            onClick={() => void copy('NFC tag link', `${base}?tap=1`)}
-          >
-            {copied === 'NFC tag link' ? 'Copied' : 'Copy NFC tag link'}
-          </button>
+          {tagToken && (
+            <button
+              type="button"
+              className="secondary"
+              onClick={() => void copy('NFC tag link', `${base}?tag=${tagToken}`)}
+            >
+              {copied === 'NFC tag link' ? 'Copied' : 'Copy NFC tag link'}
+            </button>
+          )}
         </div>
-        <p className="muted small">
-          NFC: write the tag link to a tag at the feeding spot. A phone that touches the tag logs a
-          feeding for every cat.
-        </p>
+        {tagToken && (
+          <p className="muted small">
+            NFC: write the tag link to a tag at the feeding spot. A phone that touches the tag logs
+            a feeding for every cat, marked “via tag”. Only you can copy this link here. The mark is
+            not proof: a person who touched the tag can save the link.
+          </p>
+        )}
       </section>
 
       <section className="card">
